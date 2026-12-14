@@ -1,0 +1,16 @@
+{
+  "name": "mini-project-new",
+  "version": "1.0.0",
+  "description": "A Web3 decentralized application (DApp) that creates a tamper-proof ledger for device repairs. It ensures repair shops cannot forge records or use fake parts.",
+  "main": "deploy.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "hardhat": "^3.25.0"
+  }
+}

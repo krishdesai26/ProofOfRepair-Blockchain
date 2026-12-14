@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proof-of-Repair Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+    <style>
+        body { font-family: monospace; padding: 20px; max-width: 900px; margin: auto; background-color: #f9f9f9; }
+        h1, h2, h3 { color: #333; }
+        .panel { background: white; padding: 15px; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        input, button { padding: 8px; margin: 5px 0; border: 1px solid #ccc; border-radius: 4px; font-family: monospace; }
+        button { background: #007bff; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #f2f2f2; }
+        .status { font-weight: bold; color: #d9534f; }
+        .success { color: #5cb85c; }
+    </style>
+</head>
+<body>
+
+    <h1>🔧 Proof-of-Repair Ledger</h1>
+    <div class="panel">
+        <p>Status: <span id="status" class="status">Not connected</span></p>
+        <button onclick="connectWallet()">Connect Wallet</button>
+    </div>
+
+    <div class="panel">
+        <h2>🏭 Manufacturer Panel</h2>
+        <h3>Register Device</h3>
+        <input type="text" id="regSerial" placeholder="Serial Number (e.g. SN-001)">
+        <input type="text" id="regOwner" placeholder="Owner address (0x...)" style="width: 300px;">
+        <input type="number" id="regDays" placeholder="Warranty days" value="365" style="width: 100px;">
+        <button onclick="registerDevice()">Register</button>
+
+        <h3>Authorize Provider</h3>
+        <input type="text" id="authProvider" placeholder="Provider address (0x...)" style="width: 300px;">
+        <button onclick="authorizeProvider()">Authorize</button>
+    </div>
+
+    <div class="panel">
+        <h2>👷 Service Provider Panel</h2>
+        <input type="number" id="repairId" placeholder="Device ID" style="width: 100px;">
+        <input type="text" id="repairType" placeholder="Repair type (e.g. screen_replace)" style="width: 200px;">
+        <input type="text" id="repairParts" placeholder="Parts used" style="width: 150px;">
+        <button onclick="logRepair()">Log Repair</button>
+    </div>
+
+    <div class="panel">
+        <h2>🔎 Query Device History</h2>
+        <input type="number" id="queryId" placeholder="Device ID" style="width: 100px;">
+        <button onclick="queryDevice()">Query</button>
+
+        <div id="queryResult" style="margin-top: 15px;"></div>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        // UPDATE THIS ADDRESS AFTER DEPLOYING
+        const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3"; 
+        
+        const ABI = [
+            "constructor()",
+            "event DeviceRegistered(uint256 indexed deviceId, string serialNumber, address owner)",
+            "event OwnershipTransferred(uint256 indexed deviceId, address from, address to)",
+            "event ProviderAuthorized(address indexed provider)",
+            "event ProviderRevoked(address indexed provider)",
+            "event RepairLogged(uint256 indexed deviceId, address indexed provider, bool underWarranty)",
+            "function authorizeProvider(address provider)",
+            "function authorizedProviders(address) view returns (bool)",
+            "function deviceCount() view returns (uint256)",
+            "function devices(uint256) view returns (string serialNumber, address currentOwner, uint256 warrantyStart, uint256 warrantyEnd, bool exists)",
+            "function getDevice(uint256 deviceId) view returns (string serialNumber, address currentOwner, uint256 warrantyStart, uint256 warrantyEnd)",
+            "function getRepairCount(uint256 deviceId) view returns (uint256)",
+            "function getRepairRecord(uint256 deviceId, uint256 index) view returns (address serviceProvider, string repairType, string partsUsed, uint256 timestamp, bool underWarranty)",
+            "function logRepair(uint256 deviceId, string repairType, string partsUsed)",
+            "function manufacturer() view returns (address)",
+            "function registerDevice(string serialNumber, address owner, uint256 warrantyDays) returns (uint256)",
+            "function revokeProvider(address provider)",
+            "function serialToDeviceId(string) view returns (uint256)",
+            "function transferOwnership(uint256 deviceId, address newOwner)"
+        ];
+
+        let provider;
+        let signer;
+        let contract;
+
+        // --- CONNECT TO HARDHAT VM ---
+        async function connectWallet() {
+            try {
+                provider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
+                
+                // getSigner(0) is Manufacturer, 1 is Owner, 2 is Provider
+                signer = await provider.getSigner(0);
+                const address = await signer.getAddress();
+                
+                contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+                
+                document.getElementById("status").innerText = "Connected: " + address;
+                document.getElementById("status").className = "success";
+            } catch (error) {
+                alert("Error connecting. Is 'npx hardhat node' running? Error: " + error.message);
+            }
+        }
+
+        // --- MANUFACTURER FUNCTIONS ---
+        async function registerDevice() {
+            if (!contract) return alert("Connect first!");
+            try {
+                const serial = document.getElementById("regSerial").value;
+                const owner = document.getElementById("regOwner").value;
+                const days = parseInt(document.getElementById("regDays").value);
+
+                document.getElementById("status").innerText = "Registering...";
+                const tx = await contract.registerDevice(serial, owner, days);
+                await tx.wait(); 
+                document.getElementById("status").innerText = "Device registered successfully!";
+            } catch (error) {
+                alert("Error: " + (error.reason || error.message));
+            }
+        }
+
+        async function authorizeProvider() {
+            if (!contract) return alert("Connect first!");
+            try {
+                const providerAddr = document.getElementById("authProvider").value;
+                document.getElementById("status").innerText = "Authorizing...";
+                const tx = await contract.authorizeProvider(providerAddr);
+                await tx.wait();
+                document.getElementById("status").innerText = "Provider authorized!";
+            } catch (error) {
+                alert("Error: " + (error.reason || error.message));
+            }
+        }
+
+        // --- SERVICE PROVIDER FUNCTIONS ---
+        async function logRepair() {
+            if (!contract) return alert("Connect first!");
+            try {
+                const id = parseInt(document.getElementById("repairId").value);
+                const type = document.getElementById("repairType").value;
+                const parts = document.getElementById("repairParts").value;
+
+                document.getElementById("status").innerText = "Logging repair...";
+                const tx = await contract.logRepair(id, type, parts);
+                await tx.wait();
+                document.getElementById("status").innerText = "Repair logged!";
+            } catch (error) {
+                alert("Error: " + (error.reason || error.message));
+            }
+        }
+
+        // --- QUERY FUNCTIONS ---
+        async function queryDevice() {
+            if (!contract) return alert("Connect first!");
+            const id = parseInt(document.getElementById("queryId").value);
+            const resultDiv = document.getElementById("queryResult");
+            resultDiv.innerHTML = "Loading...";
+
+            try {
+                const d = await contract.getDevice(id);
+                let html = `
+                    <h3>Device #${id}</h3>
+                    <p><strong>Serial:</strong> ${d[0]}</p>
+                    <p><strong>Owner:</strong> ${d[1]}</p>
+                    <p><strong>Warranty Ends:</strong> ${new Date(Number(d[3]) * 1000).toLocaleString()}</p>
+                    <h4>Repair History</h4>
+                `;
+
+                const count = await contract.getRepairCount(id);
+                if (count == 0) {
+                    html += "<p>No repairs logged.</p>";
+                } else {
+                    html += `<table><tr><th>#</th><th>Provider</th><th>Type</th><th>Parts</th><th>Date</th><th>Under Warranty?</th></tr>`;
+                    for (let i = 0; i < count; i++) {
+                        const r = await contract.getRepairRecord(id, i);
+                        const color = r[4] ? "green" : "red";
+                        const text = r[4] ? "YES" : "NO";
+                        html += `
+                            <tr>
+                                <td>${i}</td>
+                                <td>${r[0].slice(0,6)}...${r[0].slice(-4)}</td>
+                                <td>${r[1]}</td>
+                                <td>${r[2]}</td>
+                                <td>${new Date(Number(r[3]) * 1000).toLocaleString()}</td>
+                                <td style="color:${color}; font-weight:bold;">${text}</td>
+                            </tr>
+                        `;
+                    }
+                    html += `</table>`;
+                }
+                resultDiv.innerHTML = html;
+            } catch (error) {
+                resultDiv.innerHTML = `<p style="color:red;">Error: ${error.reason || error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>
